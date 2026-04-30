@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>User Panel</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<style>
+
+body{
+margin:0;
+font-family:system-ui;
+background:linear-gradient(135deg,#0f172a,#1e293b,#0f172a);
+color:white;
+}
+
+.container{padding:15px;padding-bottom:80px;}
+
+.header{
+display:flex;
+gap:10px;
+align-items:center;
+background:rgba(255,255,255,0.05);
+padding:12px;
+border-radius:15px;
+backdrop-filter:blur(10px);
+}
+
+.header img{
+width:55px;height:55px;border-radius:50%;
+border:2px solid white;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(2,1fr);
+gap:10px;
+margin-top:10px;
+}
+
+.card{
+background:rgba(255,255,255,0.06);
+padding:12px;
+border-radius:15px;
+text-align:center;
+backdrop-filter:blur(10px);
+}
+
+.task{
+background:rgba(255,255,255,0.06);
+padding:10px;
+margin-top:10px;
+border-radius:12px;
+backdrop-filter:blur(10px);
+}
+
+button{
+width:100%;
+padding:8px;
+margin-top:6px;
+border:none;
+border-radius:10px;
+background:linear-gradient(135deg,#667eea,#43cea2);
+color:white;
+font-weight:bold;
+}
+
+input,select{
+width:100%;
+padding:10px;
+margin-top:8px;
+border-radius:10px;
+border:none;
+}
+
+.tabs{
+position:fixed;
+bottom:0;
+width:100%;
+height:65px;
+display:flex;
+background:rgba(0,0,0,0.6);
+backdrop-filter:blur(15px);
+border-top:1px solid rgba(255,255,255,0.1);
+}
+
+.tab-btn{
+flex:1;
+border:none;
+background:transparent;
+color:#aaa;
+font-size:12px;
+}
+
+.tab-btn span{display:block;font-size:18px;}
+
+.tab-btn.active{color:white;}
+
+.indicator{
+position:absolute;
+bottom:5px;
+left:0;
+width:25%;
+height:3px;
+background:linear-gradient(90deg,#667eea,#43cea2);
+transition:0.3s;
+border-radius:10px;
+}
+
+.toast{
+position:fixed;
+top:20px;
+left:50%;
+transform:translateX(-50%);
+background:linear-gradient(135deg,#667eea,#43cea2);
+padding:10px 20px;
+border-radius:10px;
+display:none;
+}
+
+.hidden{display:none;}
+
+</style>
+</head>
+
+<body>
+
+<div class="toast" id="toast"></div>
+
+<div class="container">
+
+<!-- DASHBOARD -->
+<div id="tab-dashboard">
+
+<div class="header">
+<img id="photo">
+<div>
+<div id="name"></div>
+<div id="uid" style="font-size:12px;"></div>
+</div>
+</div>
+
+<div class="grid">
+<div class="card">💰 Coins<br><b id="coins">0</b></div>
+<div class="card">👥 Ref<br><b id="refs">0</b></div>
+<div class="card">💸 Withdraw<br><b id="withdraws">0</b></div>
+<div class="card">📋 Tasks<br><b id="tasks">0</b></div>
+</div>
+
+<div class="task">
+<h4>⚡ Quick Tasks</h4>
+<div id="quick"></div>
+</div>
+
+<div class="task">
+<input id="refLink" readonly>
+<button onclick="copyRef()">Copy Referral</button>
+</div>
+
+</div>
+
+<!-- TASK -->
+<div id="tab-tasks" class="hidden">
+<input id="search" placeholder="Search..." oninput="renderTasks()">
+<div id="taskList"></div>
+</div>
+
+<!-- WITHDRAW -->
+<div id="tab-withdraw" class="hidden">
+
+<div class="task">
+
+<h3>Withdraw Method</h3>
+
+<select id="method">
+<option value="bkash">bKash</option>
+<option value="nagad">Nagad</option>
+</select>
+
+<input id="number" placeholder="Account Number">
+<input id="amount" placeholder="Amount">
+
+<button onclick="withdraw()">💸 Request Withdraw</button>
+
+</div>
+
+<div id="withdrawList"></div>
+
+</div>
+
+<!-- PROFILE -->
+<div id="tab-profile" class="hidden">
+
+<div class="card">
+<img id="pPhoto" width="70"><br><br>
+<b id="pName"></b><br>
+ID: <span id="pId"></span><br>
+Ref: <span id="pRef"></span><br>
+Coins: <span id="pCoins"></span><br>
+Refs: <span id="pRefs"></span><br>
+Withdraw: <span id="pWithdraw"></span>
+</div>
+
+<button onclick="renderProfile()">Refresh</button>
+<button onclick="copyRef()">Copy Link</button>
+
+</div>
+
+</div>
+
+<!-- NAV -->
+<div class="tabs">
+<div class="indicator" id="indicator"></div>
+
+<button class="tab-btn active" onclick="switchTab(this,'dashboard',0)">
+<span>🏠</span>Home
+</button>
+
+<button class="tab-btn" onclick="switchTab(this,'tasks',1)">
+<span>📋</span>Tasks
+</button>
+
+<button class="tab-btn" onclick="switchTab(this,'withdraw',2)">
+<span>💸</span>Cash
+</button>
+
+<button class="tab-btn" onclick="switchTab(this,'profile',3)">
+<span>👤</span>Profile
+</button>
+
+</div>
+
+<script>
+
+const firebaseConfig = {
+  apiKey: "AIzaSyB4CIzEeSDFtzZVVl4_L8_j-_O-ve94UDs",
+  authDomain: "mini-bot-taligram.firebaseapp.com",
+  projectId: "mini-bot-taligram",
+  storageBucket: "mini-bot-taligram.firebasestorage.app",
+  messagingSenderId: "781664048529",
+  appId: "1:781664048529:web:ce854529e1b519df617630",
+  measurementId: "G-Z9ERGGSBPJ"
+};
+const BOT_USERNAME="@Realearning42_bot";
+
+let db,user,userRef;
+
+function toast(msg){
+let t=document.getElementById("toast");
+t.innerText=msg;
+t.style.display="block";
+setTimeout(()=>t.style.display="none",2000);
+}
+
+function init(){
+Telegram.WebApp.expand();
+user=Telegram.WebApp.initDataUnsafe.user;
+
+firebase.initializeApp(firebaseConfig);
+db=firebase.firestore();
+
+userRef=db.collection("users").doc(user.id.toString());
+
+createUser();
+loadQuick();
+}
+
+async function createUser(){
+let doc=await userRef.get();
+let ref=Telegram.WebApp.initDataUnsafe.start_param;
+
+if(!doc.exists){
+await userRef.set({
+id:user.id.toString(),
+name:user.first_name,
+photoURL:user.photo_url||"",
+coins:0,
+reffer:0,
+refferBy:ref||null,
+tasksCompleted:0,
+totalWithdrawals:0
+});
+}
+
+userRef.onSnapshot(s=>{
+let d=s.data();
+
+coins.innerText=d.coins;
+refs.innerText=d.reffer;
+withdraws.innerText=d.totalWithdrawals;
+tasks.innerText=d.tasksCompleted;
+
+name.innerText=d.name;
+uid.innerText=d.id;
+photo.src=d.photoURL;
+
+refLink.value=`https://t.me/${BOT_USERNAME}?start=${d.id}`;
+});
+}
+
+// QUICK TASKS
+function loadQuick(){
+db.collection("tasks").limit(3).onSnapshot(s=>{
+quick.innerHTML="";
+s.forEach(doc=>{
+let t=doc.data();
+quick.innerHTML+=`
+<div class="task">
+${t.name}<br>৳${t.reward}
+<button onclick="claim('${doc.id}',${t.reward})">Claim</button>
+</div>`;
+});
+});
+}
+
+// CLAIM
+async function claim(id,reward){
+let ref=db.collection("user_claims").doc(user.id+"_"+id);
+
+try{
+await db.runTransaction(async tx=>{
+let c=await tx.get(ref);
+if(c.exists) throw "Already claimed";
+
+tx.set(ref,{userId:user.id,taskId:id});
+tx.update(userRef,{
+coins:firebase.firestore.FieldValue.increment(reward),
+tasksCompleted:firebase.firestore.FieldValue.increment(1)
+});
+});
+toast("Claimed!");
+}catch(e){toast(e);}
+}
+
+// TASKS
+function renderTasks(){
+let q=search.value.toLowerCase();
+
+db.collection("tasks").onSnapshot(s=>{
+taskList.innerHTML="";
+s.forEach(doc=>{
+let t=doc.data();
+if(t.name.toLowerCase().includes(q)){
+taskList.innerHTML+=`
+<div class="task">
+${t.name}<br>৳${t.reward}
+<button onclick="claim('${doc.id}',${t.reward})">Claim</button>
+</div>`;
+}
+});
+});
+}
+
+// WITHDRAW (BKASH + NAGAD)
+function withdraw(){
+
+db.collection("withdrawals").add({
+userId:user.id,
+method:method.value,
+number:number.value,
+amount:parseInt(amount.value),
+status:"pending",
+createdAt:new Date()
+});
+
+toast("Request Sent");
+}
+
+// PROFILE
+function renderProfile(){
+userRef.get().then(s=>{
+let d=s.data();
+pPhoto.src=d.photoURL;
+pName.innerText=d.name;
+pId.innerText=d.id;
+pRef.innerText=d.refferBy||"None";
+pCoins.innerText=d.coins;
+pRefs.innerText=d.reffer;
+pWithdraw.innerText=d.totalWithdrawals;
+});
+}
+
+// TAB SWITCH
+function switchTab(el,tab,index){
+
+document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+el.classList.add("active");
+
+indicator.style.left=(index*25)+"%";
+
+["dashboard","tasks","withdraw","profile"].forEach(t=>{
+document.getElementById("tab-"+t).classList.add("hidden");
+});
+
+document.getElementById("tab-"+tab).classList.remove("hidden");
+
+if(tab==="tasks") renderTasks();
+if(tab==="profile") renderProfile();
+}
+
+function copyRef(){
+navigator.clipboard.writeText(refLink.value);
+toast("Copied");
+}
+
+init();
+
+</script>
+
+</body>
+</html>
